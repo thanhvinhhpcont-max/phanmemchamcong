@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Hệ Thống Chấm Công 72TRUCK</title>
+    <style>
+        :root { --primary: #2c3e50; --success: #27ae60; --danger: #e74c3c; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f7f6; padding: 20px; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 25px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        h2 { color: var(--primary); text-align: center; }
+        input { width: 100%; padding: 8px; margin: 5px 0; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; }
+        .btn { padding: 10px 20px; border: none; border-radius: 4px; color: white; cursor: pointer; font-weight: bold; margin: 5px; }
+        .btn-in { background: var(--success); }
+        .btn-out { background: var(--danger); }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+        th { background: var(--primary); color: white; }
+        .img-preview { width: 60px; height: 60px; object-fit: cover; border-radius: 4px; cursor: pointer; }
+        .popup { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: none; align-items: center; justify-content: center; }
+        .popup-content { background: white; padding: 20px; border-radius: 10px; width: 90%; max-height: 80vh; overflow-y: auto; }
+        .full-img { max-width: 100%; height: auto; }
+    </style>
+</head>
+<body>
+
+<div class="container" id="loginArea">
+    <h2>ĐĂNG NHẬP HỆ THỐNG</h2>
+    <input type="text" id="username" placeholder="Tên đăng nhập">
+    <input type="password" id="password" placeholder="Mật khẩu">
+    <button class="btn btn-in" style="width:100%" onclick="login()">ĐĂNG NHẬP</button>
+</div>
+
+<div class="container" id="appArea" style="display:none;">
+    <h2 id="welcome"></h2>
+    <div id="userActions">
+        <button class="btn btn-in" id="inBtn" onclick="checkIn()">CHECK IN</button>
+        <div id="outPanel" style="margin: 20px 0; border-top: 1px solid #eee; padding-top: 10px;">
+            <label>Ảnh thực tế:</label> <input type="file" id="zaloImg" accept="image/*">
+            <label>Link Facebook:</label> <input type="text" id="fbLink" placeholder="https://...">
+            <button class="btn btn-out" onclick="checkOut()">CHECK OUT</button>
+        </div>
+    </div>
+    <div id="displayArea"></div>
+    <div id="monthlySummary"></div>
+</div>
+
+<div id="adminPopup" class="popup" onclick="this.style.display='none'">
+    <div class="popup-content" onclick="event.stopPropagation()">
+        <button onclick="document.getElementById('adminPopup').style.display='none'">ĐÓNG</button>
+        <div id="popupContent"></div>
+    </div>
+</div>
+
+<div id="imgPopup" class="popup" onclick="this.style.display='none'">
+    <div class="popup-content" style="text-align:center">
+        <img id="bigImg" class="full-img" src="">
+    </div>
+</div>
+
+<script>
+    const users = {
+        "admin": { pass: "lontoso0", name: "Nguyễn Nhật Hiếu", role: "admin" },
+        "nguyen dang bau": { pass: "72baubau1908", name: "Nguyễn Đăng Báu", role: "user" },
+        "pham thi phuong": { pass: "72phuongphuong0401", name: "Phạm Thị Phương", role: "user" },
+        "nguyen thanh vinh": { pass: "72vinhvinh1409", name: "Nguyễn Thành Vinh", role: "user" },
+        "nguyen thi duyen": { pass: "72duyenduyen2505", name: "Nguyễn Thị Duyên", role: "user" },
+        "bui xuan truong": { pass: "72truongtruong6688", name: "Bùi Xuân Trường", role: "user" },
+        "kt72truck": { pass: "72truckkt", name: "Lê Thị Ngân", role: "user" },
+        "nv001": { pass: "72trucknv1", name: "nv001", role: "user" },
+        "nv002": { pass: "72trucknv2", name: "nv002", role: "user" },
+        "dv001": { pass: "72truck1", name: "Nguyễn Thị Soa", role: "user" },
+        "dv002": { pass: "72truck2", name: "Nguyễn Thành Trinh", role: "user" }
+    };
+
+    let data = JSON.parse(localStorage.getItem('attendanceData')) || [];
+    let currentUser = null;
+
+    function timeToMinutes(t) {
+        const [h, m] = t.split(':').map(Number);
+        return h * 60 + m;
+    }
+
+    function calculateScore(inTime, outTime) {
+        if (!inTime || !outTime) return 0;
+        const inM = timeToMinutes(inTime);
+        const outM = timeToMinutes(outTime);
+
+        const sangStart = timeToMinutes("08:00");
+        const sangEnd = timeToMinutes("12:00");
+        const chieuStart = timeToMinutes("13:30");
+        const chieuEnd = timeToMinutes("17:30");
+
+        const actualStartSang = Math.max(inM, sangStart);
+        const actualEndSang = Math.min(outM, sangEnd);
+        const workSang = Math.max(0, actualEndSang - actualStartSang);
+
+        const actualStartChieu = Math.max(inM, chieuStart);
+        const actualEndChieu = Math.min(outM, chieuEnd);
+        const workChieu = Math.max(0, actualEndChieu - actualStartChieu);
+
+        const totalWorkMinutes = workSang + workChieu;
+        const score = totalWorkMinutes / 480;
+        return Math.max(0, parseFloat(score.toFixed(2)));
+    }
+
+    function login() {
+        const u = document.getElementById('username').value.toLowerCase();
+        const p = document.getElementById('password').value;
+        if(users[u] && users[u].pass === p) {
+            currentUser = { username: u, ...users[u] };
+            document.getElementById('loginArea').style.display = 'none';
+            document.getElementById('appArea').style.display = 'block';
+            document.getElementById('welcome').innerText = "Chào, " + currentUser.name;
+            if(currentUser.role === 'admin') document.getElementById('userActions').style.display = 'none';
+            renderMain();
+        } else alert("Thông tin không chính xác!");
+    }
+
+    function checkIn() {
+        const now = new Date();
+        const date = now.toLocaleDateString();
+        if(data.find(i => i.user === currentUser.name && i.date === date)) return alert("Đã check-in hôm nay!");
+        data.push({ id: Date.now(), user: currentUser.name, date, in: now.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), out: '', img: '', fb: '', score: 0 });
+        localStorage.setItem('attendanceData', JSON.stringify(data));
+        renderMain();
+    }
+
+    function checkOut() {
+        const date = new Date().toLocaleDateString();
+        const rec = data.find(i => i.user === currentUser.name && i.date === date && i.out === '');
+        if(!rec) return alert("Chưa check-in hoặc đã check-out!");
+        
+        const file = document.getElementById('zaloImg').files[0];
+        const fb = document.getElementById('fbLink').value;
+        if(!file || !fb) return alert("Cần chọn ảnh và nhập link Facebook!");
+        
+        const reader = new FileReader();
+        reader.onload = e => {
+            rec.out = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+            rec.img = e.target.result;
+            rec.fb = fb;
+            rec.score = calculateScore(rec.in, rec.out);
+            localStorage.setItem('attendanceData', JSON.stringify(data));
+            renderMain();
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function renderMain() {
+        if(currentUser.role === 'admin') {
+            let html = "<h3>Danh sách nhân viên:</h3>";
+            Object.values(users).forEach(u => { if(u.role==='user') html += `<button class="btn" style="background:#3498db" onclick="openAdminPanel('${u.name}')">${u.name}</button>`; });
+            document.getElementById('displayArea').innerHTML = html;
+        } else {
+            document.getElementById('displayArea').innerHTML = generateTable(currentUser.name);
+            displayMonthlySummary(currentUser.name);
+        }
+    }
+
+    function generateTable(userName) {
+        let html = `<h3>Bảng công: ${userName}</h3><table><tr><th>Ngày</th><th>Vào</th><th>Ra</th><th>Ảnh</th><th>Link FB</th><th>Số Công</th>${currentUser.role==='admin' ? '<th>Thao tác</th>' : ''}</tr>`;
+        data.filter(i => i.user === userName).forEach(i => {
+            html += `<tr><td>${i.date}</td>
+                    <td>${currentUser.role==='admin' ? `<input type="text" value="${i.in}" onchange="updateRow(${i.id}, 'in', this.value)">` : i.in}</td>
+                    <td>${currentUser.role==='admin' ? `<input type="text" value="${i.out}" onchange="updateRow(${i.id}, 'out', this.value)">` : i.out}</td>
+                    <td>${i.img ? `<img src="${i.img}" class="img-preview" onclick="showImg('${i.img}')">` : ''}</td>
+                    <td>${i.fb ? `<a href="${i.fb}" target="_blank">Xem Link</a>` : ''}</td>
+                    <td>${i.score}</td>
+                    ${currentUser.role==='admin' ? `<td><button onclick="deleteRow(${i.id})">Xóa</button></td>` : ''}</tr>`;
+        });
+        return html + "</table>";
+    }
+
+    function displayMonthlySummary(userName) {
+        const currentMonth = new Date().toLocaleString('default', { month: 'long' });
+        const monthData = data.filter(i => i.user === userName && new Date(i.date).getMonth() === new Date().getMonth());
+        const totalScore = monthData.reduce((sum, rec) => sum + rec.score, 0);
+        document.getElementById('monthlySummary').innerHTML = `<h3>Tổng số công tháng ${currentMonth}: ${totalScore.toFixed(2)}</h3>`;
+    }
+
+    function updateRow(id, key, val) {
+        let rec = data.find(i => i.id === id);
+        if(rec) { 
+            rec[key] = val; 
+            rec.score = calculateScore(rec.in, rec.out);
+            localStorage.setItem('attendanceData', JSON.stringify(data));
+            if(currentUser.role === 'admin') openAdminPanel();
+        }
+    }
+
+    function deleteRow(id) {
+        if(confirm("Xóa bản ghi này?")) {
+            data = data.filter(i => i.id !== id);
+            localStorage.setItem('attendanceData', JSON.stringify(data));
+            openAdminPanel();
+        }
+    }
+
+    function openAdminPanel(name) {
+        if(name) window.currentAdminView = name;
+        document.getElementById('popupContent').innerHTML = generateTable(window.currentAdminView);
+        document.getElementById('adminPopup').style.display = 'flex';
+    }
+
+    function showImg(src) {
+        document.getElementById('bigImg').src = src;
+        document.getElementById('imgPopup').style.display = 'flex';
+    }
+</script>
+</body>
+</html>
